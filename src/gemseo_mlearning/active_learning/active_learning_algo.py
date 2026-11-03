@@ -24,28 +24,30 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 from typing import Any
-from typing import ClassVar
 
-from gemseo.algos._progress_bar.custom import LOGGER as TQDM_LOGGER
-from gemseo.algos._progress_bar.custom import CustomTqdmProgressBar
-from gemseo.algos.database import Database
-from gemseo.algos.design_space import DesignSpace
-from gemseo.algos.doe.factory import DOELibraryFactory
-from gemseo.algos.opt.factory import OptimizationLibraryFactory
-from gemseo.algos.optimization_problem import OptimizationProblem
-from gemseo.datasets.io_dataset import IODataset
-from gemseo.machine_learning.regression.models.base_random_process_regressor import (
+from gemseo.core.algorithm._progress_bar.custom import CustomTqdmProgressBar
+from gemseo.core.algorithm._progress_bar.custom import logger as tqdm_logger
+from gemseo.core.problem.database import Database
+from gemseo.dataset import IODataset
+from gemseo.doe import LHS_Settings
+from gemseo.machine_learning.regression.core.base_random_process_regressor import (
     BaseRandomProcessRegressor,
 )
-from gemseo.machine_learning.regression.models.base_regressor import BaseRegressor
-from gemseo.utils.logging import LoggingContext
-from gemseo.utils.logging import OneLineLogging
+from gemseo.machine_learning.regression.core.base_regressor import BaseRegressor
+from gemseo.optimization import MultiStart_Settings
+from gemseo.optimization import OptimizationProblem
+from gemseo.optimization import SLSQP_Settings
+from gemseo.space import DesignSpace
+from gemseo.space import RandomSpace
+from gemseo.util.logging import LoggingContext
+from gemseo.util.logging import OneLineLogging
 from numpy import array
 from numpy import hstack
 from numpy import newaxis
 from numpy import tile
 from pandas import concat
 
+from gemseo_mlearning._util import create_design_space
 from gemseo_mlearning.active_learning.acquisition_criteria.base_acquisition_criterion_family import (  # noqa: E501
     AcquisitionCriterionFamilyFactory,
 )
@@ -61,10 +63,11 @@ from gemseo_mlearning.active_learning.visualization.qoi_history_view import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from gemseo.algos.base_driver_library import BaseDriverLibrary
-    from gemseo.core.discipline.discipline import Discipline
-    from gemseo.machine_learning.core.models.ml_algo import DataType
-    from gemseo.post.dataset.lines import Lines
+    from gemseo.core.algorithm.base_driver_library import BaseDriverLibrary
+    from gemseo.core.algorithm.base_driver_settings import BaseDriverSettings
+    from gemseo.discipline import Discipline
+    from gemseo.machine_learning.core.model.base_ml_model import DataType
+    from gemseo.post.dataset import Lines
     from matplotlib.figure import Figure
 
     from gemseo_mlearning.active_learning.acquisition_criteria.base_acquisition_criterion import (  # noqa: E501
@@ -83,8 +86,8 @@ class ActiveLearningAlgo:
     __acquisition_algo: BaseDriverLibrary
     """The algorithm to find the new training point(s)."""
 
-    __acquisition_algo_settings: dict[str, Any]
-    """The settings of the algorithm to find the new training points()."""
+    __acquisition_algo_settings: BaseDriverSettings
+    """The settings of the algorithm to find the new training point(s)."""
 
     __acquisition_criterion: BaseAcquisitionCriterion
     """The acquisition criterion."""
@@ -100,19 +103,6 @@ class ActiveLearningAlgo:
 
     __input_space: DesignSpace
     """The input space on which to look for the new learning point."""
-
-    __default_algo_name: ClassVar[str] = "MultiStart"
-    """The name of the default algorithm to find the new training point(s).
-
-    Typically a DoE or an optimizer.
-    """
-
-    __default_algo_settings: ClassVar[dict[str, Any]] = {
-        "max_iter": 200,
-        "n_start": 20,
-        "opt_algo_name": "SLSQP",
-    }
-    """The names and values of the default algorithm settings."""
 
     __distribution: BaseRegressorDistribution
     """The distribution of the machine learning algorithm."""
@@ -135,7 +125,7 @@ class ActiveLearningAlgo:
     def __init__(
         self,
         criterion_family_name: str,
-        input_space: DesignSpace,
+        input_space: DesignSpace | RandomSpace,
         regressor: BaseRegressor | BaseRegressorDistribution,
         criterion_name: str = "",
         batch_size: int = 1,
@@ -148,6 +138,13 @@ class ActiveLearningAlgo:
                 *e.g.* `"Minimum"`, `"Maximum"`, `"LevelSet"`, `"Quantile"`
                 or `"Exploration"`.
             input_space: The input space on which to look for the new learning point.
+                A random space is replaced by a real-valued design space
+                whose bounds are the limits of the supports
+                of the probability distributions
+                and whose current value is the mean of these distributions;
+                so,
+                these distributions must have bounded supports
+                and a discrete distribution is treated as a continuous one.
             regressor: Either a regressor or a regressor distribution.
             criterion_name: The name of the acquisition criterion.
                 If empty,
@@ -160,6 +157,9 @@ class ActiveLearningAlgo:
         Raises:
             NotImplementedError: When the output dimension is greater than 1.
         """  # noqa: D205 D212 D415
+        if isinstance(input_space, RandomSpace):
+            input_space = create_design_space(input_space)
+
         # Create the regressor distribution.
         if isinstance(regressor, BaseRandomProcessRegressor):
             distribution = KrigingDistribution(regressor)
@@ -212,7 +212,11 @@ class ActiveLearningAlgo:
 
         # Initialize acquisition algorithm.
         self.set_acquisition_algorithm(
-            self.__default_algo_name, **self.__default_algo_settings
+            MultiStart_Settings(
+                max_iter=200,
+                doe_algo_settings=LHS_Settings(n_samples=20),
+                opt_algo_settings=SLSQP_Settings(),
+            )
         )
 
         # Miscellaneous.
@@ -290,14 +294,19 @@ class ActiveLearningAlgo:
         """The number of points to be acquired in parallel."""
         return self.__batch_size
 
-    def set_acquisition_algorithm(self, algo_name: str, **settings: Any) -> None:
+    def set_acquisition_algorithm(self, settings: BaseDriverSettings) -> None:
         """Set sampling or optimization algorithm.
 
         Args:
-            algo_name: The name of a DOE or optimization algorithm
+            settings: The settings of a DOE or optimization algorithm
                 to find the learning point(s).
-            **settings: The values of some algorithm settings.
         """
+        # The factories are imported here
+        # because creating them imports the plugins, including this one.
+        from gemseo.doe.factory import DOELibraryFactory
+        from gemseo.optimization.factory import OptimizationLibraryFactory
+
+        algo_name = settings.target_class_name
         factory = DOELibraryFactory()
         if not factory.is_available(algo_name):
             factory = OptimizationLibraryFactory()
@@ -322,7 +331,7 @@ class ActiveLearningAlgo:
         """
         with LoggingContext(logging.getLogger("gemseo")):
             input_data = self.__acquisition_algo.execute(
-                self.__acquisition_problem, **self.__acquisition_algo_settings
+                self.__acquisition_problem, self.__acquisition_algo_settings
             ).x_opt
             input_data = input_data.reshape(self.__batch_size, -1)
         if as_dict:
@@ -375,7 +384,7 @@ class ActiveLearningAlgo:
         total_n_samples = self.__n_initial_samples
         n_batches = int(n_samples / self.__batch_size)
         LOGGER.info("Acquiring %s points in batches of %s", n_samples, self.batch_size)
-        with OneLineLogging(TQDM_LOGGER):
+        with OneLineLogging(tqdm_logger):
             for batch_id in CustomTqdmProgressBar(range(1, n_batches + 1)):
                 array_input_data = self.find_next_point()
                 if plot:
@@ -400,24 +409,24 @@ class ActiveLearningAlgo:
 
                     extra_learning_set = IODataset()
                     distribution = self.__distribution
-                    variable_names_to_n_components = distribution.regressor.sizes
+                    variable_name_to_n_components = distribution.regressor.sizes
                     new_points = hstack(list(input_data.values()))[newaxis]
                     extra_learning_set.add_group(
-                        group_name=IODataset.INPUT_GROUP,
+                        group_name=IODataset.input_group,
                         data=new_points,
                         variable_names=distribution.input_names,
-                        variable_names_to_n_components=variable_names_to_n_components,
+                        variable_name_to_n_components=variable_name_to_n_components,
                     )
 
                     output_names = distribution.output_names
                     output_data = discipline.get_output_data()
                     extra_learning_set.add_group(
-                        group_name=IODataset.OUTPUT_GROUP,
+                        group_name=IODataset.output_group,
                         data=hstack([output_data[name] for name in output_names])[
                             newaxis
                         ],
                         variable_names=output_names,
-                        variable_names_to_n_components=variable_names_to_n_components,
+                        variable_name_to_n_components=variable_name_to_n_components,
                     )
 
                     augmented_learning_set = concat(
@@ -533,5 +542,5 @@ class ActiveLearningAlgo:
 
     def update_problem(self) -> None:
         """Update the acquisition problem."""
-        self.__acquisition_problem.reset(preprocessing=False)
+        self.__acquisition_problem.reset()
         self.__acquisition_criterion.update()

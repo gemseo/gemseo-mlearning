@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from gemseo.machine_learning.data_formatters.regression_data_formatters import (
+from gemseo.machine_learning.data_formatter.regression_data_formatters import (
     RegressionDataFormatters,
 )
 from scipy.stats import norm
@@ -35,14 +35,14 @@ from gemseo_mlearning.active_learning.distributions.base_regressor_distribution 
 )
 
 if TYPE_CHECKING:
-    from gemseo.typing import RealArray
+    from gemseo.util.typing import RealArray
     from numpy import ndarray
 
     DataType = RealArray | Mapping[str, ndarray]
-    from gemseo.machine_learning.regression.models.base_random_process_regressor import (  # noqa: E501
+    from gemseo.machine_learning.regression.core.base_random_process_regressor import (  # noqa: E501
         BaseRandomProcessRegressor,
     )
-    from gemseo.typing import NumberArray
+    from gemseo.util.typing import NumberArray
 
 
 class KrigingDistribution(BaseRegressorDistribution):

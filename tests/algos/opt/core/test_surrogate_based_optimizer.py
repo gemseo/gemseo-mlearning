@@ -19,25 +19,34 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
-from gemseo.algos.design_space import DesignSpace
-from gemseo.algos.optimization_problem import OptimizationProblem
-from gemseo.core.mdo_functions.mdo_function import MDOFunction
-from gemseo.machine_learning.regression.models.gpr_settings import (
+from gemseo.core.function.array_function import ArrayFunction
+from gemseo.doe import CustomDOE_Settings
+from gemseo.doe import OT_AXIAL_Settings
+from gemseo.doe import OT_OPT_LHS_Settings
+from gemseo.doe import OT_SOBOL_Settings
+from gemseo.doe import PYDOE_FULLFACT_Settings
+from gemseo.doe.factory import DOELibraryFactory
+from gemseo.machine_learning.regression.model.gpr_settings import (
     GaussianProcessRegressor_Settings,
 )
-from gemseo.machine_learning.regression.models.linreg_settings import (
+from gemseo.machine_learning.regression.model.linreg_settings import (
     LinearRegressor_Settings,
 )
-from gemseo.machine_learning.regression.models.ot_gpr_settings import (
+from gemseo.machine_learning.regression.model.ot_gpr_settings import (
     OTGaussianProcessRegressor_Settings,
 )
-from gemseo.problems.optimization.rastrigin import Rastrigin
+from gemseo.optimization import DIFFERENTIAL_EVOLUTION_Settings
+from gemseo.optimization import OptimizationProblem
+from gemseo.problem.optimization.rastrigin import Rastrigin
+from gemseo.space import DesignSpace
 from numpy import array
+from numpy.testing import assert_equal
 from pandas._testing import assert_frame_equal
 
 from gemseo_mlearning.algos.opt.core.surrogate_based_optimizer import (
     SurrogateBasedOptimizer,
 )
+from gemseo_mlearning.algos.opt.sbo_settings import create_default_doe_settings
 
 
 @pytest.mark.parametrize(
@@ -52,10 +61,9 @@ def test_all_acquisitions_made(regressor):
     assert (
         SurrogateBasedOptimizer(
             Rastrigin(),
-            "PYDOE_FULLFACT",
-            5,
+            PYDOE_FULLFACT_Settings(n_samples=10),
+            OT_OPT_LHS_Settings(n_samples=5),
             regressor=regressor,
-            n_samples=10,
         ).execute(1)
         == "All the data acquisitions have been made."
     )
@@ -66,14 +74,13 @@ def test_known_acquired_input_data():
     space = DesignSpace()
     space.add_variable("x", lower_bound=0, upper_bound=1)
     problem = OptimizationProblem(space)
-    problem.objective = MDOFunction(lambda _: 0, "f")
+    problem.objective = ArrayFunction(lambda _: 0, "f")
     assert (
         SurrogateBasedOptimizer(
             problem,
-            "CustomDOE",
-            2,
+            CustomDOE_Settings(samples=array([[0.0]])),
+            OT_OPT_LHS_Settings(n_samples=2),
             regressor=LinearRegressor_Settings(),
-            samples=array([[0.0]]),
         ).execute(2)
         == "The acquired input data is already known."
     )
@@ -90,11 +97,8 @@ def test_convergence_on_rastrigin():
     problem.database.add_store_listener = MagicMock()
     SurrogateBasedOptimizer(
         problem,
-        "DIFFERENTIAL_EVOLUTION",
-        doe_size=20,
-        max_iter=1000,
-        popsize=50,
-        seed=1,
+        DIFFERENTIAL_EVOLUTION_Settings(max_iter=1000, popsize=50, seed=1),
+        OT_OPT_LHS_Settings(n_samples=20),
     ).execute(5)
     assert problem.optimum.objective < 0.12
 
@@ -107,10 +111,8 @@ def test_stratified_algorithm():
     assert (
         SurrogateBasedOptimizer(
             Rastrigin(),
-            "DIFFERENTIAL_EVOLUTION",
-            doe_algorithm="OT_AXIAL",
-            doe_settings={"centers": [0.5, 0.5], "levels": [0.1, 0.2]},
-            max_iter=10,
+            DIFFERENTIAL_EVOLUTION_Settings(max_iter=10),
+            OT_AXIAL_Settings(centers=[0.5, 0.5], levels=[0.1, 0.2]),
         ).execute(1)
         == "All the data acquisitions have been made."
     )
@@ -123,20 +125,38 @@ def test_ml_regression_algo_instance(regressor, kwargs):
     """
     optimizer = SurrogateBasedOptimizer(
         Rastrigin(),
-        "CustomDOE",
+        CustomDOE_Settings(samples=array([[0.03, 0.03]])),
         regressor=regressor,
-        samples=array([[0.03, 0.03]]),
     )
     optimizer.execute(1)
     dataset = optimizer._SurrogateBasedOptimizer__dataset
 
     optimizer = SurrogateBasedOptimizer(
         Rastrigin(),
-        "CustomDOE",
-        doe_size=5,
-        doe_algorithm="OT_SOBOL",
+        CustomDOE_Settings(samples=array([[0.03, 0.03]])),
+        OT_SOBOL_Settings(n_samples=5),
         regressor=OTGaussianProcessRegressor_Settings(**kwargs),
-        samples=array([[0.03, 0.03]]),
     )
     optimizer.execute(1)
     assert_frame_equal(optimizer._SurrogateBasedOptimizer__dataset, dataset)
+
+
+def test_default_doe_settings():
+    """Check that the initial sampling uses the default DOE settings by default."""
+    problem = Rastrigin()
+    SurrogateBasedOptimizer(problem, regressor=LinearRegressor_Settings())
+
+    reference_problem = Rastrigin()
+    DOELibraryFactory().execute(reference_problem, create_default_doe_settings())
+    assert_equal(
+        problem.database.get_x_vect_history(),
+        reference_problem.database.get_x_vect_history(),
+    )
+
+
+def test_regressor_settings_unchanged():
+    """Check that the optimizer does not change the regressor settings of the user."""
+    regressor = LinearRegressor_Settings()
+    SurrogateBasedOptimizer(Rastrigin(), regressor=regressor)
+    assert regressor == LinearRegressor_Settings()
+    assert "transformer" not in regressor.model_fields_set

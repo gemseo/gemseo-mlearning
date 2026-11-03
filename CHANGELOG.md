@@ -28,8 +28,45 @@ and this project adheres to
 
 ## Develop
 
+### Added
+
+- The input space of
+  [ActiveLearningAlgo][gemseo_mlearning.active_learning.active_learning_algo.ActiveLearningAlgo]
+  can be a `RandomSpace`;
+  it is replaced by a real-valued `DesignSpace`
+  whose bounds are the limits of the supports of the probability distributions
+  and whose current value is the mean of these distributions;
+  so,
+  these distributions must have bounded supports.
+
 ### Changed
 
+- Support GEMSEO 7.
+- Remove the upper bound `<1.25` of the `openturns` requirement.
+- The `algo_name` and `**settings` arguments of
+  `ActiveLearningAlgo.set_acquisition_algorithm`
+  are replaced by `settings` of type `BaseDriverSettings`,
+  e.g. `set_acquisition_algorithm(NELDER_MEAD_Settings())`.
+- The `acquisition_algorithm` and `acquisition_settings` fields of
+  [SBO_Settings][gemseo_mlearning.algos.opt.sbo_settings.SBO_Settings]
+  are replaced by `acquisition_settings` of type `BaseDriverSettings | None`.
+- The `doe_algorithm`, `doe_settings` and `doe_size` fields of
+  [SBO_Settings][gemseo_mlearning.algos.opt.sbo_settings.SBO_Settings]
+  are replaced by `doe_settings` of type `BaseDOESettings`,
+  whose default value is `OT_OPT_LHS_Settings(n_samples=10)`.
+- The `acquisition_algorithm`, `doe_size`, `doe_algorithm`, `doe_settings`
+  and `**acquisition_settings` arguments of
+  [SurrogateBasedOptimizer][gemseo_mlearning.algos.opt.core.surrogate_based_optimizer.SurrogateBasedOptimizer]
+  are replaced by `acquisition_settings` of type `BaseDriverSettings | None`
+  and `doe_settings` of type `BaseDOESettings | None`.
+- The input space of
+  [BraninProblem][gemseo_mlearning.problems.branin.branin_problem.BraninProblem]
+  and
+  [RosenbrockProblem][gemseo_mlearning.problems.rosenbrock.rosenbrock_problem.RosenbrockProblem]
+  is a `DesignSpace`
+  whose bounds are the limits of the supports of the probability distributions
+  defining the corresponding random space
+  and whose current value is the mean of these distributions.
 - Rename the `algo` attribute of
   [BaseRegressorDistribution][gemseo_mlearning.active_learning.distributions.base_regressor_distribution.BaseRegressorDistribution]
   to `regressor`.
@@ -51,6 +88,12 @@ and this project adheres to
 
 ### Removed
 
+- Support for Python 3.10.
+- The `use_uncertain_space` argument of
+  [BraninProblem][gemseo_mlearning.problems.branin.branin_problem.BraninProblem]
+  and
+  [RosenbrockProblem][gemseo_mlearning.problems.rosenbrock.rosenbrock_problem.RosenbrockProblem],
+  as an optimization problem requires a design space.
 - Remove the interface to SMT features; use [gemseo-smt](https://gitlab.com/gemseo/dev/gemseo-smt) instead.
 
 ## Version 3.1.0 (October 2025)
@@ -132,8 +175,8 @@ and this project adheres to
 - [SurrogateBasedOptimization][gemseo_mlearning.algos.opt.surrogate_based_optimization.SurrogateBasedOptimization]
   can use the acquisition criteria `CB` and `Mean` in addition to `EI`.
 - [SurrogateBasedOptimization][gemseo_mlearning.algos.opt.surrogate_based_optimization.SurrogateBasedOptimization]
-  can use an existing [BaseRegressor][gemseo.mlearning.regression.algos.base_regressor.BaseRegressor]
-  and save the [BaseRegressor][gemseo.mlearning.regression.algos.base_regressor.BaseRegressor] that it enriches
+  can use an existing [BaseRegressor][gemseo.machine_learning.regression.core.base_regressor.BaseRegressor]
+  and save the [BaseRegressor][gemseo.machine_learning.regression.core.base_regressor.BaseRegressor] that it enriches
   using the `regression_file_path` option.
 
 ### Changed
@@ -146,7 +189,7 @@ and this project adheres to
   [ActiveLearningAlgo][gemseo_mlearning.active_learning.active_learning_algo.ActiveLearningAlgo].
   renamed to `regressor`;
   it can be either a
-- [BaseRegressor][gemseo.mlearning.regression.algos.base_regressor.BaseRegressor]
+- [BaseRegressor][gemseo.machine_learning.regression.core.base_regressor.BaseRegressor]
   or a
   [BaseRegressorDistribution][gemseo_mlearning.active_learning.distributions.base_regressor_distribution.BaseRegressorDistribution].
 - BREAKING CHANGE: The method `compute_next_input_data` of
@@ -200,14 +243,14 @@ and this project adheres to
 - `AcquisitionCriterionFactory`; replaced by different factories for the developers.
 - `sample_discipline`; use [sample_disciplines][gemseo.sample_disciplines] from `gemseo` instead.
 - `sample_disciplines`; move to `gemseo`: [sample_disciplines][gemseo.sample_disciplines].
-- `MAEMeasure`; moved to `gemseo`: [MAEMeasure][gemseo.mlearning.regression.quality.mae_measure.MAEMeasure].
-- `MEMeasure`; moved to `gemseo`: [MEMeasure][gemseo.mlearning.regression.quality.me_measure.MEMeasure].
-- `GradientBoostingRegressor`; moved to `gemseo`: [GradientBoostingRegressor][gemseo.mlearning.regression.algos.gradient_boosting.GradientBoostingRegressor].
-- `MLPRegressor`; moved to `gemseo`: [MLPRegressor][gemseo.mlearning.regression.algos.mlp.MLPRegressor].
-- `OTGaussianProcessRegressor`; moved to `gemseo`: [OTGaussianProcessRegressor][gemseo.mlearning.regression.algos.ot_gpr.OTGaussianProcessRegressor].
-- `RegressorChain`; moved to `gemseo`: [RegressorChain][gemseo.mlearning.regression.algos.regressor_chain.RegressorChain].
-- `SVMRegressor`; moved to `gemseo`: [SVMRegressor][gemseo.mlearning.regression.algos.svm.SVMRegressor].
-- `TPSRegressor`; moved to `gemseo`: [TPSRegressor][gemseo.mlearning.regression.algos.thin_plate_spline.TPSRegressor].
+- `MAEMeasure`; moved to `gemseo`: [MAEMeasure][gemseo.machine_learning.regression.quality.mae_measure.MAEMeasure].
+- `MEMeasure`; moved to `gemseo`: [MEMeasure][gemseo.machine_learning.regression.quality.me_measure.MEMeasure].
+- `GradientBoostingRegressor`; moved to `gemseo`: [GradientBoostingRegressor][gemseo.machine_learning.regression.model.gradient_boosting.GradientBoostingRegressor].
+- `MLPRegressor`; moved to `gemseo`: [MLPRegressor][gemseo.machine_learning.regression.model.mlp.MLPRegressor].
+- `OTGaussianProcessRegressor`; moved to `gemseo`: [OTGaussianProcessRegressor][gemseo.machine_learning.regression.model.ot_gpr.OTGaussianProcessRegressor].
+- `RegressorChain`; moved to `gemseo`: [RegressorChain][gemseo.machine_learning.regression.model.regressor_chain.RegressorChain].
+- `SVMRegressor`; moved to `gemseo`: [SVMRegressor][gemseo.machine_learning.regression.model.svm.SVMRegressor].
+- `TPSRegressor`; moved to `gemseo`: [TPSRegressor][gemseo.machine_learning.regression.model.tps.TPSRegressor].
 
 ## Version 1.1.2 (December 2023)
 

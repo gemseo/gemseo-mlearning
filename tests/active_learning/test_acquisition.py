@@ -24,16 +24,22 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from gemseo.algos.design_space import DesignSpace
-from gemseo.algos.optimization_problem import OptimizationProblem
-from gemseo.algos.parameter_space import ParameterSpace
-from gemseo.datasets.io_dataset import IODataset
-from gemseo.disciplines.analytic import AnalyticDiscipline
-from gemseo.machine_learning.regression.models.gpr import GaussianProcessRegressor
-from gemseo.machine_learning.regression.models.gpr_settings import (
+from gemseo.dataset import IODataset
+from gemseo.discipline import AnalyticDiscipline
+from gemseo.doe import LHS_Settings
+from gemseo.doe import PYDOE_FULLFACT_Settings
+from gemseo.machine_learning.regression.model.gpr import GaussianProcessRegressor
+from gemseo.machine_learning.regression.model.gpr_settings import (
     GaussianProcessRegressor_Settings,
 )
-from gemseo.machine_learning.regression.models.linreg import LinearRegressor
+from gemseo.machine_learning.regression.model.linreg import LinearRegressor
+from gemseo.optimization import MultiStart_Settings
+from gemseo.optimization import OptimizationProblem
+from gemseo.optimization import SLSQP_Settings
+from gemseo.space import DesignSpace
+from gemseo.space import RandomSpace
+from gemseo.uncertainty.distribution import OTNormalDistribution_Settings
+from gemseo.uncertainty.distribution import OTUniformDistribution_Settings
 from numpy import array
 from numpy import ndarray
 from numpy.testing import assert_almost_equal
@@ -59,12 +65,12 @@ def dataset() -> IODataset:
     """A learning dataset."""
     dataset = IODataset()
     dataset.add_variable(
-        "x", array([0.0, 1.0])[:, None], group_name=dataset.INPUT_GROUP
+        "x", array([0.0, 1.0])[:, None], group_name=dataset.input_group
     )
     dataset.add_variable(
         "y",
         array([1.0, 2.0])[:, None],
-        group_name=dataset.OUTPUT_GROUP,
+        group_name=dataset.output_group,
     )
     return dataset
 
@@ -116,21 +122,31 @@ def test_init(algo_distribution, input_space):
     assert algo.acquisition_criterion._mc_size == 10000
     assert algo.acquisition_criterion.name == "EI"
     assert algo._ActiveLearningAlgo__acquisition_problem.objective.name == "-EI"
-    assert (
-        algo._ActiveLearningAlgo__acquisition_algo.algo_name
-        == algo._ActiveLearningAlgo__default_algo_name
+    assert algo._ActiveLearningAlgo__acquisition_algo_settings == MultiStart_Settings(
+        max_iter=200,
+        doe_algo_settings=LHS_Settings(n_samples=20),
+        opt_algo_settings=SLSQP_Settings(),
     )
-    assert (
-        algo._ActiveLearningAlgo__acquisition_algo_settings
-        == algo._ActiveLearningAlgo__default_algo_settings
-    )
-    assert (
-        algo._ActiveLearningAlgo__acquisition_problem.design_space.variable_names
-        == ["x"]
-    )
+    design_space = algo._ActiveLearningAlgo__acquisition_problem.design_space
+    assert list(design_space.variables) == ["x"]
     assert algo._ActiveLearningAlgo__acquisition_problem.design_space == input_space
     assert algo._ActiveLearningAlgo__distribution == algo_distribution
     assert algo._ActiveLearningAlgo__acquisition_algo.algo_name == "MultiStart"
+
+
+def test_init_random_space(algo_distribution):
+    """Check that a random input space is replaced by a design space."""
+    random_space = RandomSpace()
+    random_space.add_variable(
+        "x", OTUniformDistribution_Settings(minimum=0.0, maximum=2.0)
+    )
+    algo = ActiveLearningAlgo("Minimum", random_space, algo_distribution)
+    input_space = algo.input_space
+    assert isinstance(input_space, DesignSpace)
+    assert list(input_space.variables) == ["x"]
+    assert_almost_equal(input_space.get_lower_bounds(), array([0.0]))
+    assert_almost_equal(input_space.get_upper_bounds(), array([2.0]))
+    assert_almost_equal(input_space.get_current_value(), array([1.0]))
 
 
 def test_init_parallel(kriging_distribution, input_space):
@@ -140,10 +156,10 @@ def test_init_parallel(kriging_distribution, input_space):
     algo = ActiveLearningAlgo(
         "Minimum", input_space, kriging_distribution, batch_size=2
     )
-    assert algo.input_space.variable_names == input_space.variable_names
+    assert list(algo.input_space.variables) == list(input_space.variables)
     assert len(
         algo._ActiveLearningAlgo__acquisition_problem.design_space.get_lower_bounds()
-    ) / 2 == len(input_space.variable_names)
+    ) / 2 == len(list(input_space.variables))
     assert algo._ActiveLearningAlgo__batch_size == 2
 
 
@@ -154,11 +170,11 @@ def test_init_with_bad_output_dimension(input_space):
     the algorithm is greater than 1.
     """
     dataset = IODataset()
-    dataset.add_variable("x", array([[0.0], [1.0]]), group_name=dataset.INPUT_GROUP)
+    dataset.add_variable("x", array([[0.0], [1.0]]), group_name=dataset.input_group)
     dataset.add_variable(
         "y",
         array([[1.0, 1.0], [2.0, 2.0]]),
-        group_name=dataset.OUTPUT_GROUP,
+        group_name=dataset.output_group,
     )
     algo = LinearRegressor(dataset)
     algo.learn()
@@ -206,28 +222,23 @@ def test_with_bad_parallelization(
 
 
 @pytest.mark.parametrize(
-    ("algo_name", "setting_name", "setting_value"),
+    "settings",
     [
-        ("PYDOE_FULLFACT", "n_samples", 3),
-        ("SLSQP", "max_iter", 3),
-        ("PYDOE_FULLFACT", "n_samples", None),
-        ("SLSQP", "max_iter", None),
+        PYDOE_FULLFACT_Settings(n_samples=3),
+        SLSQP_Settings(max_iter=3),
+        PYDOE_FULLFACT_Settings(),
+        SLSQP_Settings(),
     ],
 )
-def test_set_acquisition_algorithm(
-    algo_distribution, input_space, algo_name, setting_name, setting_value
-):
+def test_set_acquisition_algorithm(algo_distribution, input_space, settings):
     """Check the setting of the acquisition algorithm used by the ActiveLearningAlgo."""
     algo = ActiveLearningAlgo("Minimum", input_space, algo_distribution)
-    kwargs = {"algo_name": algo_name}
-    settings = {}
-    if setting_value is not None:
-        settings[setting_name] = setting_value
-        kwargs.update(settings)
-
-    algo.set_acquisition_algorithm(**kwargs)
-    assert algo._ActiveLearningAlgo__acquisition_algo.algo_name == algo_name
-    assert algo._ActiveLearningAlgo__acquisition_algo_settings == settings
+    algo.set_acquisition_algorithm(settings)
+    assert (
+        algo._ActiveLearningAlgo__acquisition_algo.algo_name
+        == settings.target_class_name
+    )
+    assert algo._ActiveLearningAlgo__acquisition_algo_settings is settings
 
 
 @pytest.mark.parametrize("as_dict", [False, True])
@@ -240,10 +251,10 @@ def test_compute_parallel(kriging_distribution, input_space, as_dict, batch_size
         regressor=kriging_distribution,
         batch_size=batch_size,
     )
-    algo.set_acquisition_algorithm("PYDOE_FULLFACT", n_samples=3)
+    algo.set_acquisition_algorithm(PYDOE_FULLFACT_Settings(n_samples=3))
     x_opt = algo.find_next_point(as_dict=as_dict)
     x_opt = x_opt if isinstance(x_opt, ndarray) else x_opt["x"]
-    assert x_opt.shape == (batch_size, len(input_space.variable_names))
+    assert x_opt.shape == (batch_size, len(list(input_space.variables)))
 
 
 @pytest.mark.parametrize("criterion_family_name", ["Exploration", "Maximum"])
@@ -252,7 +263,7 @@ def test_update_algo(algo_distribution_for_update, input_space, criterion_family
     distribution = algo_distribution_for_update
     initial_size = len(distribution.learning_set)
     algo = ActiveLearningAlgo(criterion_family_name, input_space, distribution)
-    algo.set_acquisition_algorithm("PYDOE_FULLFACT", n_samples=3)
+    algo.set_acquisition_algorithm(PYDOE_FULLFACT_Settings(n_samples=3))
     # z values will not be used
     # because the initial surrogate does not have z as an output.
     # Nevertheless,
@@ -276,8 +287,8 @@ def test_build_opt_problem_maximize(
     kwargs = {}
     if criterion == "Quantile":
         kwargs["level"] = 0.1
-        uncertain_space = ParameterSpace()
-        uncertain_space.add_random_variable("x", "OTNormalDistribution")
+        uncertain_space = RandomSpace()
+        uncertain_space.add_variable("x", OTNormalDistribution_Settings())
         kwargs["uncertain_space"] = uncertain_space
     algo = ActiveLearningAlgo(criterion, input_space, algo_distribution, **kwargs)
     assert algo._ActiveLearningAlgo__acquisition_problem.minimize_objective == minimize
@@ -305,7 +316,7 @@ def test_build_opt_problem_jacobian(
     ("has_jac", "differentiation_method"),
     [
         (False, OptimizationProblem.DifferentiationMethod.FINITE_DIFFERENCES),
-        (True, OptimizationProblem.DifferentiationMethod.USER_GRAD),
+        (True, OptimizationProblem.DifferentiationMethod.USER),
     ],
 )
 def test_analytical_jacobian(
@@ -344,15 +355,15 @@ def algo_for_plotting(algo_distribution_for_update) -> ActiveLearningAlgo:
     """An active learning algorithm to test plotting methods."""
     dataset = IODataset()
     dataset.add_variable(
-        "x1", array([[0.0], [1.0], [2.0]]), group_name=dataset.INPUT_GROUP
+        "x1", array([[0.0], [1.0], [2.0]]), group_name=dataset.input_group
     )
     dataset.add_variable(
-        "x2", array([[1.0], [2.0], [3.0]]), group_name=dataset.INPUT_GROUP
+        "x2", array([[1.0], [2.0], [3.0]]), group_name=dataset.input_group
     )
     dataset.add_variable(
         "y",
         array([[1.0], [2.0], [3.0]]),
-        group_name=dataset.OUTPUT_GROUP,
+        group_name=dataset.output_group,
     )
     regressor = GaussianProcessRegressor(dataset)
     space = DesignSpace()
@@ -385,14 +396,14 @@ def test_online_plot_error(algo_distribution_for_update, input_dimension):
     space = DesignSpace()
     for i in range(input_dimension):
         dataset.add_variable(
-            f"x{i}", array([[0.0], [1.0], [2.0]]), group_name=dataset.INPUT_GROUP
+            f"x{i}", array([[0.0], [1.0], [2.0]]), group_name=dataset.input_group
         )
         space.add_variable(f"x{i}", lower_bound=0.0, upper_bound=1.0, value=0.5)
 
     dataset.add_variable(
         "y",
         array([[1.0], [2.0], [3.0]]),
-        group_name=dataset.OUTPUT_GROUP,
+        group_name=dataset.output_group,
     )
 
     algo = ActiveLearningAlgo("Minimum", space, GaussianProcessRegressor(dataset))

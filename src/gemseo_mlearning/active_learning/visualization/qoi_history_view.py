@@ -19,8 +19,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from typing import Any
 
-from gemseo.datasets.io_dataset import IODataset
-from gemseo.post.dataset.lines import Lines
+from gemseo.dataset import IODataset
+from gemseo.post.dataset import Lines
+from gemseo.post.dataset.lines_settings import Lines_Settings
 from numpy import array
 from numpy import newaxis
 
@@ -72,7 +73,7 @@ class QOIHistoryView:
             label: The label for the QOI.
                 If empty, use the name of the acquisition criterion family.
             add_markers: Whether to add markers.
-            **options: The options to create the
+            **options: The settings to create the
                 [Lines][gemseo.post.dataset.lines.Lines] object.
 
         Returns:
@@ -89,11 +90,13 @@ class QOIHistoryView:
         dataset.add_variable(label, array(qoi_history)[:, newaxis])
         lines = Lines(
             dataset,
-            variables=[label],
-            abscissa_variable=x_label,
-            add_markers=add_markers,
-            **options,
+            Lines_Settings(
+                variables=[label],
+                abscissa_variable=x_label,
+                add_markers=add_markers,
+                **options,
+            ),
         )
-        lines.marker = "."
+        lines.settings.marker = "."
         lines.execute(show=show, save=file_path != "", file_path=file_path)
         return lines

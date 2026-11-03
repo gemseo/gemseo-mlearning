@@ -24,8 +24,8 @@ from operator import sub
 from operator import truediv
 
 import pytest
-from gemseo.core.mdo_functions.mdo_function import MDOFunction
-from gemseo.machine_learning.regression.models.linreg import LinearRegressor
+from gemseo.core.function.array_function import ArrayFunction
+from gemseo.machine_learning.regression.model.linreg import LinearRegressor
 from numpy import array
 
 from gemseo_mlearning.active_learning.acquisition_criteria.exploration.distance import (
@@ -82,11 +82,11 @@ def test_neg(criterion_1):
 
 
 def test_linear_combination(algo_distribution):
-    """Check that a combination of MLDataAcquisitionCriterion is an MDOFunction."""
+    """Check that a combination of MLDataAcquisitionCriterion is an ArrayFunction."""
     criterion_1 = EI(algo_distribution)
     criterion_2 = Distance(algo_distribution)
     criterion_3 = criterion_1 * 0.2 + criterion_2 * 0.8
-    assert isinstance(criterion_3, MDOFunction)
+    assert isinstance(criterion_3, ArrayFunction)
     x_new = array([0.5])
     assert (
         criterion_3.func(x_new)
