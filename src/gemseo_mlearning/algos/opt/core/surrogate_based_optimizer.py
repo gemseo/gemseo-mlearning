@@ -21,16 +21,13 @@ import pickle
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from gemseo.algos.doe.factory import DOELibraryFactory
-from gemseo.algos.hashable_ndarray import HashableNdarray
-from gemseo.datasets.io_dataset import IODataset
-from gemseo.machine_learning.regression.models.base_regressor import BaseRegressor
-from gemseo.machine_learning.regression.models.factory import REGRESSOR_FACTORY
-from gemseo.machine_learning.regression.models.ot_gpr_settings import (
+from gemseo.dataset import IODataset
+from gemseo.machine_learning.regression.core.base_regressor import BaseRegressor
+from gemseo.machine_learning.regression.model.ot_gpr_settings import (
     OTGaussianProcessRegressor_Settings,
 )
-from gemseo.utils.constants import READ_ONLY_EMPTY_DICT
-from gemseo.utils.logging import LoggingContext
+from gemseo.util.hashable_ndarray import HashableNdarray
+from gemseo.util.logging import LoggingContext
 from numpy import hstack
 from numpy import newaxis
 from pandas import concat
@@ -39,15 +36,15 @@ from gemseo_mlearning.active_learning.acquisition_criteria.minimum.minimum impor
     Minimum,
 )
 from gemseo_mlearning.active_learning.active_learning_algo import ActiveLearningAlgo
+from gemseo_mlearning.algos.opt.sbo_settings import create_default_doe_settings
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from gemseo.algos.base_driver_library import DriverLibrarySettingType
-    from gemseo.algos.optimization_problem import OptimizationProblem
-    from gemseo.machine_learning.regression.models.base_regressor_settings import (
+    from gemseo.core.algorithm.base_driver_settings import BaseDriverSettings
+    from gemseo.doe.core.base_doe_settings import BaseDOESettings
+    from gemseo.machine_learning.regression.core.base_regressor_settings import (
         BaseRegressorSettings,
     )
+    from gemseo.optimization import OptimizationProblem
 
 
 class SurrogateBasedOptimizer:
@@ -77,41 +74,34 @@ class SurrogateBasedOptimizer:
     def __init__(
         self,
         problem: OptimizationProblem,
-        acquisition_algorithm: str,
-        doe_size: int = 0,
-        doe_algorithm: str = "OT_OPT_LHS",
-        doe_settings: Mapping[str, DriverLibrarySettingType] = READ_ONLY_EMPTY_DICT,
+        acquisition_settings: BaseDriverSettings | None = None,
+        doe_settings: BaseDOESettings | None = None,
         regressor: BaseRegressorSettings | BaseRegressor | None = None,
         regression_file_path: str | Path = "",
-        **acquisition_settings: DriverLibrarySettingType,
     ) -> None:
         """
         Args:
-            acquisition_algorithm: The name of the algorithm to optimize the data
-                acquisition criterion.
+            problem: The optimization problem.
+            acquisition_settings: The settings of the algorithm to optimize
+                the data acquisition criterion.
                 N.B. this algorithm must handle integers if some of the optimization
                 variables are integers.
-            problem: The optimization problem.
-            doe_size: Either the size of the initial DOE
-                or 0 if the size is inferred from doe_settings.
+                If `None`, use the default algorithm with its default settings.
+            doe_settings: The settings of the DOE algorithm for the initial sampling.
+                If `None`, use `create_default_doe_settings()`.
                 This argument is ignored
                 when regressor is a
-                [BaseRegressor][gemseo.mlearning.regression.algos.base_regressor.BaseRegressor].
-            doe_algorithm: The name of the algorithm for the initial sampling.
-                This argument is ignored
-                when regressor is a
-                [BaseRegressor][gemseo.mlearning.regression.algos.base_regressor.BaseRegressor].
-            doe_settings: The settings of the algorithm for the initial sampling.
-                This argument is ignored
-                when regressor is a
-                [BaseRegressor][gemseo.mlearning.regression.algos.base_regressor.BaseRegressor].
+                [BaseRegressor][gemseo.machine_learning.regression.core.base_regressor.BaseRegressor].
             regressor: Either regressor settings or a regressor.
                 If `None`, use the default OpenTURNS-based Gaussian process regressor.
             regression_file_path: The path to the file to save the regression model.
                 If empty, do not save the regression model.
-            **acquisition_settings: The settings of the algorithm to optimize
-                the data acquisition criterion.
         """  # noqa: D205, D212, D415
+        # The factories are imported here
+        # because creating them imports the plugins, including this one.
+        from gemseo.doe.factory import DOELibraryFactory
+        from gemseo.machine_learning.regression.model.factory import regressor_factory
+
         if regressor is None:
             regressor = OTGaussianProcessRegressor_Settings()
         self.__problem = problem
@@ -122,16 +112,13 @@ class SurrogateBasedOptimizer:
         else:
             # Store max_iter as it will be overwritten by DOELibrary
             max_iter = problem.evaluation_counter.maximum
-            settings = dict(doe_settings)
-            if doe_size > 0 and "n_samples" not in settings:
-                settings["n_samples"] = doe_size
+            if doe_settings is None:
+                doe_settings = create_default_doe_settings()
 
             # Store the listeners as they will be cleared by DOELibrary.
             new_iter_listeners, store_listeners = database.clear_listeners()
             with LoggingContext(logging.getLogger("gemseo")):
-                DOELibraryFactory().execute(
-                    problem, algo_name=doe_algorithm, **settings
-                )
+                DOELibraryFactory().execute(problem, doe_settings)
 
             for listener in new_iter_listeners:
                 database.add_new_iter_listener(listener)
@@ -144,9 +131,11 @@ class SurrogateBasedOptimizer:
                 self.__dataset = self.__dataset[len(self.__initial_input_samples) :]
 
             if "transformer" not in regressor.model_fields_set:
+                # Copy the settings so as not to change those of the user.
+                regressor = regressor.model_copy()
                 regressor.transformer = {"inputs": "MinMaxScaler"}
-            regressor = REGRESSOR_FACTORY.create(
-                regressor._TARGET_CLASS_NAME, self.__dataset, settings=regressor
+            regressor = regressor_factory.create(
+                regressor.target_class_name, self.__dataset, settings=regressor
             )
             # Add the first iteration to the current_iter reset by DOELibrary.
             problem.evaluation_counter.current += 1
@@ -156,10 +145,8 @@ class SurrogateBasedOptimizer:
         self.__active_learning_algo = ActiveLearningAlgo(
             Minimum.__name__, problem.design_space, regressor
         )
-        if acquisition_algorithm:
-            self.__active_learning_algo.set_acquisition_algorithm(
-                acquisition_algorithm, **acquisition_settings
-            )
+        if acquisition_settings is not None:
+            self.__active_learning_algo.set_acquisition_algorithm(acquisition_settings)
         self.__regression_file_path = regression_file_path
 
     def execute(self, number_of_acquisitions: int) -> str:
@@ -184,24 +171,24 @@ class SurrogateBasedOptimizer:
                 break
 
             output_data = self.__problem.evaluate_functions(
-                design_vector=input_data, design_vector_is_normalized=False
+                input_value=input_data, input_value_is_normalized=False
             )[0]
             extra_learning_set = IODataset()
-            variable_names_to_n_components = regressor_distribution.regressor.sizes
+            variable_name_to_n_components = regressor_distribution.regressor.sizes
             extra_learning_set.add_group(
-                group_name=IODataset.INPUT_GROUP,
+                group_name=IODataset.input_group,
                 data=input_data[newaxis],
                 variable_names=regressor_distribution.input_names,
-                variable_names_to_n_components=variable_names_to_n_components,
+                variable_name_to_n_components=variable_name_to_n_components,
             )
             output_names = regressor_distribution.output_names
             extra_learning_set.add_group(
-                group_name=IODataset.OUTPUT_GROUP,
+                group_name=IODataset.output_group,
                 data=hstack([output_data[output_name] for output_name in output_names])[
                     newaxis
                 ],
                 variable_names=output_names,
-                variable_names_to_n_components=variable_names_to_n_components,
+                variable_name_to_n_components=variable_name_to_n_components,
             )
             self.__dataset = concat(
                 [regressor_distribution.regressor.learning_set, extra_learning_set],

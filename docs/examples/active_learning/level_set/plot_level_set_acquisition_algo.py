@@ -20,11 +20,12 @@ from __future__ import annotations
 import matplotlib.pyplot as plt
 from gemseo import configuration
 from gemseo import sample_disciplines
-from gemseo.disciplines.surrogate import SurrogateDiscipline
-from gemseo.machine_learning.regression.models.ot_gpr import OTGaussianProcessRegressor
-from gemseo.machine_learning.regression.models.ot_gpr_settings import (
+from gemseo.discipline import SurrogateDiscipline
+from gemseo.machine_learning.regression.model.ot_gpr import OTGaussianProcessRegressor
+from gemseo.machine_learning.regression.model.ot_gpr_settings import (
     OTGaussianProcessRegressor_Settings,
 )
+from gemseo.optimization import NELDER_MEAD_Settings
 from numpy import unique
 
 from gemseo_mlearning.active_learning.active_learning_algo import ActiveLearningAlgo
@@ -34,7 +35,7 @@ from gemseo_mlearning.problems.rosenbrock.rosenbrock_discipline import (
 from gemseo_mlearning.problems.rosenbrock.rosenbrock_space import RosenbrockSpace
 
 # Update the configuration of |g| to speed up the script.
-configuration.fast = True
+configuration.enable_fast_mode()
 
 # %%
 # The use of active learning methods
@@ -100,7 +101,7 @@ active_learning_2 = ActiveLearningAlgo(
     output_value=value_level,
 )
 active_learning_1.acquire_new_points(discipline, n_samples=20)
-active_learning_2.set_acquisition_algorithm(algo_name="NELDER-MEAD")
+active_learning_2.set_acquisition_algorithm(NELDER_MEAD_Settings())
 active_learning_2.acquire_new_points(discipline, n_samples=20)
 
 # %%

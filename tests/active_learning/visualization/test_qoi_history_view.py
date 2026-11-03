@@ -17,9 +17,8 @@ from __future__ import annotations
 import re
 
 import pytest
-from gemseo.machine_learning.regression.models.gpr import GaussianProcessRegressor
-from gemseo.post.dataset.lines import Lines
-from gemseo.utils.testing.helpers import image_comparison
+from gemseo.machine_learning.regression.model.gpr import GaussianProcessRegressor
+from gemseo.post.dataset import Lines
 
 from gemseo_mlearning.active_learning.active_learning_algo import ActiveLearningAlgo
 from gemseo_mlearning.active_learning.visualization.qoi_history_view import (
@@ -38,14 +37,12 @@ def test_return_type(qoi_history_view):
     assert isinstance(qoi_history_view.draw(show=False), Lines)
 
 
-@image_comparison(["default"])
-def test_default(qoi_history_view):
+def test_default(qoi_history_view, snapshot_matplotlib):
     """Check QOIHistoryView with default settings."""
     qoi_history_view.draw(show=False)
 
 
-@image_comparison(["custom"])
-def test_custom(qoi_history_view):
+def test_custom(qoi_history_view, snapshot_matplotlib):
     """Check QOIHistoryView with custom settings."""
     qoi_history_view.draw(show=False, plot_abscissa_variable=True, label="foo")
 

@@ -68,7 +68,7 @@ classDiagram
     BaseAcquisitionCriterionFamily --> BaseAcquisitionCriterionFactory
     BaseAcquisitionCriterionFactory --> BaseAcquisitionCriterion
 
-    BaseAcquisitionCriterion --|> MDOFunction
+    BaseAcquisitionCriterion --|> ArrayFunction
     BaseAcquisitionCriterion o-- BaseRegressorDistribution
 
     <<abstract>> BaseAcquisitionCriterion
@@ -77,9 +77,6 @@ classDiagram
     <<abstract>> BaseRegressorDistribution
 
     class ActiveLearningAlgo {
-        +default_algo_name
-        +default_doe_settings
-        +default_opt_settings
         +acquisition_criterion
         +input_space
         +n_initial_samples
@@ -108,7 +105,7 @@ classDiagram
     }
 ```
 
-## How to...
+## How to
 
 `... create a new family of acquisition criteria?`
 
@@ -119,11 +116,13 @@ classDiagram
     1. Derive `NewAcquisitionCriterionFactory` from
        [BaseAcquisitionCriterionFactory][gemseo_mlearning.active_learning.acquisition_criteria.base_factory.BaseAcquisitionCriterionFactory]
        and set the class attributes:
+
        ```python
-       _CLASS = BaseNewAcquisitionCriterion
+       _class = BaseNewAcquisitionCriterion
        _DEFAULT_CLASS_NAME = "FirstAcquisitionCriterion"
-       _MODULE_NAMES = ("root_package.subpackage_name.package_name",)
+       _package_names = ("root_package.subpackage_name.package_name",)
        ```
+
     1. Derive `NewAcquisitionCriterionFamily` from
        [BaseAcquisitionCriterionFamily][gemseo_mlearning.active_learning.acquisition_criteria.base_acquisition_criterion_family.BaseAcquisitionCriterionFamily]
        and set the class attribute `ACQUISITION_CRITERION_FACTORY = NewAcquisitionCriterionFactory`.

@@ -20,11 +20,11 @@ from __future__ import annotations
 import matplotlib.pyplot as plt
 from gemseo import configuration
 from gemseo import sample_disciplines
-from gemseo.machine_learning.regression.models.ot_gpr import OTGaussianProcessRegressor
-from gemseo.machine_learning.regression.models.ot_gpr_settings import (
+from gemseo.machine_learning.regression.model.ot_gpr import OTGaussianProcessRegressor
+from gemseo.machine_learning.regression.model.ot_gpr_settings import (
     OTGaussianProcessRegressor_Settings,
 )
-from gemseo.uncertainty.statistics.empirical_statistics import EmpiricalStatistics
+from gemseo.uncertainty.statistic import EmpiricalStatistics
 from numpy import concatenate
 from numpy import unique
 
@@ -35,7 +35,7 @@ from gemseo_mlearning.problems.rosenbrock.rosenbrock_discipline import (
 from gemseo_mlearning.problems.rosenbrock.rosenbrock_space import RosenbrockSpace
 
 # Update the configuration of |g| to speed up the script.
-configuration.fast = True
+configuration.enable_fast_mode()
 
 # %%
 # The use of active learning methods
@@ -161,7 +161,7 @@ level_set = plt.contour(
     unique(observations[:, 0]),
     unique(observations[:, 1]),
     observations[:, 2].reshape(n_test, n_test),
-    levels=[reference_quantile["y"]],
+    levels=reference_quantile["y"],
     colors="red",
 )
 plt.clabel(level_set, levels=[reference_quantile["y"]], fontsize=10, colors="red")

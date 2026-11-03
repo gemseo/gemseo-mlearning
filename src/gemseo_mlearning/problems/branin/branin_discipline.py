@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from gemseo.core.discipline.discipline import Discipline
+from gemseo.discipline import Discipline
 from numpy import array
 from numpy import concatenate
 
@@ -28,7 +28,7 @@ from gemseo_mlearning.problems.branin.functions import compute_output
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from gemseo.typing import StrKeyMapping
+    from gemseo.util.typing import StrKeyMapping
 
 
 class BraninDiscipline(Discipline):
@@ -43,9 +43,7 @@ class BraninDiscipline(Discipline):
         })
 
     def _run(self, input_data: StrKeyMapping) -> None:
-        inputs_array = concatenate([
-            self.io.data[name] for name in self.io.input_grammar
-        ])
+        inputs_array = concatenate([input_data[name] for name in self.io.input_grammar])
         self.io.update_output_data({"y": array([compute_output(inputs_array)])})
 
     def _compute_jacobian(
@@ -54,7 +52,7 @@ class BraninDiscipline(Discipline):
         output_names: Iterable[str] = (),
     ) -> None:
         inputs_array = concatenate([
-            self.io.data[name] for name in self.io.input_grammar
+            self.io.input_data[name] for name in self.io.input_grammar
         ])
         self.jac = {
             "y": {

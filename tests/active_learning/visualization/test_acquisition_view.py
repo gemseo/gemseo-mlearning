@@ -17,8 +17,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from gemseo.machine_learning.regression.models.gpr import GaussianProcessRegressor
-from gemseo.utils.testing.helpers import image_comparison
+from gemseo.machine_learning.regression.model.gpr import GaussianProcessRegressor
 from matplotlib.figure import Figure
 from numpy import array
 
@@ -32,6 +31,15 @@ from gemseo_mlearning.active_learning.visualization.acquisition_view import (
 def acquisition_view(active_learning_algo) -> AcquisitionView:
     """The acquisition view."""
     return AcquisitionView(active_learning_algo)
+
+
+@pytest.fixture
+def snapshot_matplotlib(snapshot_matplotlib):
+    """The snapshot of the figures, with the tolerance used before GEMSEO 7.
+
+    The contours of the surrogate model depend slightly on the platform.
+    """
+    return snapshot_matplotlib.set_defaults(tolerance=0.9)
 
 
 def test_raise_parallel(discipline, learning_dataset, input_space):
@@ -54,14 +62,12 @@ def test_return_type(acquisition_view):
     assert isinstance(acquisition_view.draw(show=False), Figure)
 
 
-@image_comparison(["default"], tol=0.9)
-def test_default(acquisition_view):
+def test_default(acquisition_view, snapshot_matplotlib):
     """Check AcquisitionView with default settings."""
     acquisition_view.draw(show=False)
 
 
-@image_comparison(["custom"], tol=0.9)
-def test_custom(acquisition_view, discipline):
+def test_custom(acquisition_view, discipline, snapshot_matplotlib):
     """Check AcquisitionView with custom settings."""
     acquisition_view.draw(
         show=False,
@@ -72,25 +78,21 @@ def test_custom(acquisition_view, discipline):
     )
 
 
-@image_comparison(["new_point"], tol=0.9)
-def test_new_point(acquisition_view):
+def test_new_point(acquisition_view, snapshot_matplotlib):
     """Check AcquisitionView with a new point."""
     acquisition_view.draw(show=False, new_point=array([0.0, 0.0]))
 
 
-@image_comparison(["filled_false"], tol=0.9)
-def test_filled(acquisition_view):
+def test_filled(acquisition_view, snapshot_matplotlib):
     """Check AcquisitionView without filled contours."""
     acquisition_view.draw(show=False, filled=False)
 
 
-@image_comparison(["n_test"], tol=0.9)
-def test_n_test(acquisition_view):
+def test_n_test(acquisition_view, snapshot_matplotlib):
     """Check AcquisitionView with a lower number of points."""
     acquisition_view.draw(show=False, n_test=5)
 
 
-@image_comparison(["discipline"], tol=0.9)
-def test_discipline(acquisition_view, discipline):
+def test_discipline(acquisition_view, discipline, snapshot_matplotlib):
     """Check AcquisitionView with a discipline."""
     acquisition_view.draw(show=False, discipline=discipline)
